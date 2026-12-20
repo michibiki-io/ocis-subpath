@@ -20,23 +20,20 @@ jobs:
           token: ${{ secrets.UPSTREAM_TRACKING_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Inspect upstream releases
-        id: upstream
-        uses: actions/github-script@v8
-        with:
-          script: |
-            const ocis = await github.rest.repos.getLatestRelease({ owner: 'owncloud', repo: 'ocis' })
-            const web = await github.rest.repos.getLatestRelease({ owner: 'owncloud', repo: 'web' })
-
-            core.setOutput('ocis_ref', ocis.data.tag_name)
-            core.setOutput('web_ref', web.data.tag_name)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp 'repos/owncloud/ocis/releases?per_page=100' > "$RUNNER_TEMP/ocis-releases.json"
+          gh api --paginate --slurp 'repos/owncloud/web/releases?per_page=100' > "$RUNNER_TEMP/web-releases.json"
 
       - name: Update defaults for draft PR
         id: update
         run: |
           set -euo pipefail
           python3 scripts/release/update_upstream_defaults.py \
-            --ocis-ref "${{ steps.upstream.outputs.ocis_ref }}" \
-            --web-ref "${{ steps.upstream.outputs.web_ref }}"
+            --ocis-releases "$RUNNER_TEMP/ocis-releases.json" \
+            --web-releases "$RUNNER_TEMP/web-releases.json"
 
       - name: Stop when upstream has not moved
         if: steps.update.outputs.changed != 'true'
@@ -73,15 +70,15 @@ jobs:
         id: issue
         uses: actions/github-script@v8
         env:
-          LATEST_OCIS_REF: ${{ steps.upstream.outputs.ocis_ref }}
-          LATEST_WEB_REF: ${{ steps.upstream.outputs.web_ref }}
+          NEXT_OCIS_REF: ${{ steps.update.outputs.next_ocis_ref }}
+          NEXT_WEB_REF: ${{ steps.update.outputs.next_web_ref }}
           CURRENT_OCIS_REF: ${{ steps.update.outputs.current_ocis_ref }}
           CURRENT_WEB_REF: ${{ steps.update.outputs.current_web_ref }}
           NEXT_OCIS_TAG: ${{ steps.update.outputs.next_ocis_tag }}
           NEXT_WEB_TAG: ${{ steps.update.outputs.next_web_tag }}
         with:
           script: |
-            const title = `Track upstream oCIS ${process.env.LATEST_OCIS_REF} / Web ${process.env.LATEST_WEB_REF}`
+            const title = `Track upstream oCIS ${process.env.NEXT_OCIS_REF} / Web ${process.env.NEXT_WEB_REF}`
             const labels = [
               {
                 name: 'upstream-tracking',
@@ -97,10 +94,10 @@ jobs:
             const body = [
               'Upstream releases have moved. A draft PR will update defaults and run CI/E2E before a human review.',
               '',
-              '| Component | Current default | Latest upstream | Proposed image tag |',
+              '| Component | Current default | Proposed upstream | Proposed image tag |',
               '| --- | --- | --- | --- |',
-              `| oCIS | \`${process.env.CURRENT_OCIS_REF || 'unknown'}\` | \`${process.env.LATEST_OCIS_REF}\` | \`${process.env.NEXT_OCIS_TAG}\` |`,
-              `| ownCloud Web | \`${process.env.CURRENT_WEB_REF || 'unknown'}\` | \`${process.env.LATEST_WEB_REF}\` | \`${process.env.NEXT_WEB_TAG}\` |`,
+              `| oCIS | \`${process.env.CURRENT_OCIS_REF || 'unknown'}\` | \`${process.env.NEXT_OCIS_REF}\` | \`${process.env.NEXT_OCIS_TAG}\` |`,
+              `| ownCloud Web | \`${process.env.CURRENT_WEB_REF || 'unknown'}\` | \`${process.env.NEXT_WEB_REF}\` | \`${process.env.NEXT_WEB_TAG}\` |`,
               '',
               'The generated draft PR carries `release-on-merge`; merging it publishes release artifacts.',
             ].join('\n')
@@ -153,19 +150,19 @@ jobs:
         uses: peter-evans/create-pull-request@v7
         with:
           token: ${{ secrets.UPSTREAM_TRACKING_TOKEN }}
-          branch: automation/upstream-${{ steps.upstream.outputs.ocis_ref }}-${{ steps.upstream.outputs.web_ref }}
+          branch: automation/upstream-${{ steps.update.outputs.next_ocis_ref }}-${{ steps.update.outputs.next_web_ref }}
           delete-branch: true
           draft: true
-          title: "chore(upstream): track oCIS ${{ steps.upstream.outputs.ocis_ref }} and Web ${{ steps.upstream.outputs.web_ref }}"
-          commit-message: "chore(upstream): track oCIS ${{ steps.upstream.outputs.ocis_ref }} and Web ${{ steps.upstream.outputs.web_ref }}"
+          title: "chore(upstream): track oCIS ${{ steps.update.outputs.next_ocis_ref }} and Web ${{ steps.update.outputs.next_web_ref }}"
+          commit-message: "chore(upstream): track oCIS ${{ steps.update.outputs.next_ocis_ref }} and Web ${{ steps.update.outputs.next_web_ref }}"
           labels: |
             upstream-tracking
             release-on-merge
           body: |
             Updates defaults for upstream releases.
 
-            - oCIS: `${{ steps.update.outputs.current_ocis_ref }}` -> `${{ steps.upstream.outputs.ocis_ref }}`
-            - ownCloud Web: `${{ steps.update.outputs.current_web_ref }}` -> `${{ steps.upstream.outputs.web_ref }}`
+            - oCIS: `${{ steps.update.outputs.current_ocis_ref }}` -> `${{ steps.update.outputs.next_ocis_ref }}`
+            - ownCloud Web: `${{ steps.update.outputs.current_web_ref }}` -> `${{ steps.update.outputs.next_web_ref }}`
             - backend image tag: `${{ steps.update.outputs.next_ocis_tag }}`
             - patcher image tag: `${{ steps.update.outputs.next_web_tag }}`
             - tracking issue: #${{ steps.issue.outputs.number }}
