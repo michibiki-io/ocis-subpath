@@ -99,12 +99,9 @@ The manual chart release workflow does not accept a version override; it package
 
 Upstream tracking is deliberately separate from publishing.
 
-The `Track upstream releases` workflow runs weekly and can also be started manually. It checks the latest GitHub releases for:
+The `Track upstream releases` workflow runs weekly and can also be started manually. It reads all pages of published GitHub releases for `owncloud/ocis` and `owncloud/web`. For each component, it selects the highest stable `vMAJOR.MINOR.PATCH` tag by SemVer. Drafts, prereleases, and tags outside this format are excluded.
 
-- `owncloud/ocis`
-- `owncloud/web`
-
-When either upstream moved beyond the chart defaults, the workflow opens an `upstream-tracking` issue and a draft PR. It does not build or push release images.
+The workflow compares each candidate with its current upstream ref in `release.yaml`. An equal or older candidate keeps that component's ref and image tag, including its patch revision. When either component upgrades, the workflow opens an `upstream-tracking` issue and a draft PR for the resulting pair. This workflow does not build or push release images.
 
 The draft PR updates:
 
