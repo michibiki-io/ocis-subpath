@@ -1,0 +1,36 @@
+name: oCIS backend build check
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/build-ocis-backend.yml"
+      - ".github/workflows/ocis-backend-build-check.yml"
+      - ".github/workflows/release-ocis-backend.yml"
+      - "images/ocis-subpath/**"
+      - "release.yaml"
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      ocis_ref: ${{ steps.vars.outputs.ocis_ref }}
+      ocis_repo: ${{ steps.vars.outputs.ocis_repo }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Read backend build defaults
+        id: vars
+        run: python3 scripts/release/read_release.py
+
+  build:
+    needs: prepare
+    uses: ./.github/workflows/build-ocis-backend.yml
+    with:
+      source_sha: ${{ github.sha }}
+      ocis_ref: ${{ needs.prepare.outputs.ocis_ref }}
+      ocis_repo: ${{ needs.prepare.outputs.ocis_repo }}

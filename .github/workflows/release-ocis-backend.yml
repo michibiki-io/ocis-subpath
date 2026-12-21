@@ -19,16 +19,16 @@ on:
         required: true
         default: "https://github.com/owncloud/ocis.git"
 
-permissions:
-  contents: write
-  packages: write
+permissions: {}
 
 concurrency:
   group: release-ocis-backend-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  release:
+  prepare:
+    permissions:
+      contents: write
     if: >-
       github.event_name != 'pull_request' ||
       (
@@ -37,6 +37,15 @@ jobs:
         contains(github.event.pull_request.labels.*.name, 'release-on-merge')
       )
     runs-on: ubuntu-latest
+    outputs:
+      release_ocis: ${{ steps.vars.outputs.release_ocis }}
+      source_sha: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+      ocis_ref: ${{ steps.vars.outputs.ocis_ref }}
+      ocis_repo: ${{ steps.vars.outputs.ocis_repo }}
+      patch_revision: ${{ steps.vars.outputs.patch_revision }}
+      image_tag: ${{ steps.vars.outputs.image_tag }}
+      git_tag: ${{ steps.vars.outputs.git_tag }}
+      image: ${{ steps.vars.outputs.image }}
     steps:
       - name: Check out source
         uses: actions/checkout@v6
@@ -48,7 +57,7 @@ jobs:
         id: vars
         env:
           EVENT_NAME: ${{ github.event_name }}
-          REF_NAME: ${{ github.ref_name }}
+          GHCR_OWNER: ${{ github.repository_owner }}
           INPUT_OCIS_REF: ${{ inputs.ocis_ref }}
           INPUT_PATCH_REVISION: ${{ inputs.patch_revision }}
           INPUT_OCIS_REPO: ${{ inputs.ocis_repo }}
@@ -73,7 +82,6 @@ jobs:
             image_tag="${ocis_image_tag}"
             patch_revision="${image_tag##*-subpath.}"
             git_tag="${ocis_git_tag}"
-            create_tag="true"
           else
             release_ocis="true"
             ocis_ref="${INPUT_OCIS_REF}"
@@ -92,7 +100,6 @@ jobs:
             git_tag="ocis/v${image_tag}"
             patch_revision="${INPUT_PATCH_REVISION}"
             ocis_repo="${INPUT_OCIS_REPO}"
-            create_tag="true"
           fi
 
           {
@@ -101,7 +108,7 @@ jobs:
             echo "patch_revision=${patch_revision}"
             echo "image_tag=${image_tag}"
             echo "git_tag=${git_tag}"
-            echo "create_tag=${create_tag}"
+            echo "image=ghcr.io/${GHCR_OWNER,,}/ocis-subpath"
             echo "release_ocis=${release_ocis}"
           } >> "${GITHUB_OUTPUT}"
 
@@ -112,88 +119,91 @@ jobs:
           echo "release.ocis=false in release.yaml. Skipping backend release."
 
       - name: Create and push release tag
-        if: steps.vars.outputs.release_ocis == 'true' && steps.vars.outputs.create_tag == 'true'
+        if: steps.vars.outputs.release_ocis == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GIT_TAG: ${{ steps.vars.outputs.git_tag }}
         run: bash scripts/release/create_release_tag.sh
 
-      - name: Set up QEMU
-        if: steps.vars.outputs.release_ocis == 'true'
-        uses: docker/setup-qemu-action@v4
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.release_ocis == 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/build-ocis-backend.yml
+    with:
+      source_sha: ${{ needs.prepare.outputs.source_sha }}
+      ocis_ref: ${{ needs.prepare.outputs.ocis_ref }}
+      ocis_repo: ${{ needs.prepare.outputs.ocis_repo }}
+      image: ${{ needs.prepare.outputs.image }}
+      image_tag: ${{ needs.prepare.outputs.image_tag }}
+      publish: true
 
+  publish:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      IMAGE: ${{ needs.prepare.outputs.image }}
+      IMAGE_TAG: ${{ needs.prepare.outputs.image_tag }}
+    steps:
       - name: Set up Docker Buildx
-        if: steps.vars.outputs.release_ocis == 'true'
         uses: docker/setup-buildx-action@v4
 
       - name: Log in to GHCR
-        if: steps.vars.outputs.release_ocis == 'true'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Normalize image name
-        if: steps.vars.outputs.release_ocis == 'true'
-        id: image
-        env:
-          GHCR_OWNER: ${{ github.repository_owner }}
+      - name: Download build digests
+        uses: actions/download-artifact@v5
+        with:
+          pattern: ocis-backend-digest-*
+          path: ${{ runner.temp }}/ocis-digests
+
+      - name: Publish multi-platform image
         run: |
           set -euo pipefail
-          owner="${GHCR_OWNER,,}"
-          echo "name=ghcr.io/${owner}/ocis-subpath" >> "${GITHUB_OUTPUT}"
 
-      - name: Generate Docker metadata
-        if: steps.vars.outputs.release_ocis == 'true'
-        id: meta
-        uses: docker/metadata-action@v6
-        with:
-          images: ${{ steps.image.outputs.name }}
-          tags: |
-            type=raw,value=${{ steps.vars.outputs.image_tag }}
-            type=raw,value=v${{ steps.vars.outputs.image_tag }}
-
-      - name: Build and push patched oCIS image
-        if: steps.vars.outputs.release_ocis == 'true'
-        uses: docker/build-push-action@v7
-        with:
-          context: ./images/ocis-subpath
-          file: ./images/ocis-subpath/Dockerfile
-          pull: true
-          push: true
-          platforms: linux/amd64,linux/arm64
-          build-args: |
-            OCIS_REPO=${{ steps.vars.outputs.ocis_repo }}
-            OCIS_REF=${{ steps.vars.outputs.ocis_ref }}
-            BUILD_DATE=${{ github.event.repository.updated_at }}
-            VCS_REF=${{ github.sha }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=ocis-backend
-          cache-to: type=gha,mode=max,scope=ocis-backend,ignore-error=true
-          provenance: mode=max
-          sbom: true
+          sources=()
+          for arch in amd64 arm64; do
+            digest="$(cat "${RUNNER_TEMP}/ocis-digests/ocis-backend-digest-${arch}/digest.txt")"
+            if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "Invalid digest for ${arch}: ${digest}" >&2
+              exit 1
+            fi
+            sources+=("${IMAGE}@${digest}")
+          done
+          docker buildx imagetools create \
+            --tag "${IMAGE}:${IMAGE_TAG}" \
+            --tag "${IMAGE}:v${IMAGE_TAG}" \
+            "${sources[@]}"
 
       - name: Write release notes
-        if: steps.vars.outputs.release_ocis == 'true'
+        env:
+          OCIS_REF: ${{ needs.prepare.outputs.ocis_ref }}
+          PATCH_REVISION: ${{ needs.prepare.outputs.patch_revision }}
         run: |
           set -euo pipefail
           cat > release-notes.md <<EOF
           Patched oCIS backend image.
 
-          - Upstream oCIS ref: \`${{ steps.vars.outputs.ocis_ref }}\`
-          - Subpath patch revision: \`${{ steps.vars.outputs.patch_revision }}\`
-          - Image: \`${{ steps.image.outputs.name }}:${{ steps.vars.outputs.image_tag }}\`
+          - Upstream oCIS ref: \`${OCIS_REF}\`
+          - Subpath patch revision: \`${PATCH_REVISION}\`
+          - Image: \`${IMAGE}:${IMAGE_TAG}\`
 
           This release is intentionally tied to the upstream oCIS version. It should be consumed by the Helm chart through \`image.tag\`.
           EOF
 
       - name: Create or update GitHub Release
-        if: steps.vars.outputs.release_ocis == 'true'
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ steps.vars.outputs.git_tag }}
-          name: oCIS backend ${{ steps.vars.outputs.image_tag }}
+          tag_name: ${{ needs.prepare.outputs.git_tag }}
+          name: oCIS backend ${{ needs.prepare.outputs.image_tag }}
           body_path: release-notes.md
           generate_release_notes: false
