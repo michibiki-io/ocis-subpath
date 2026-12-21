@@ -8,6 +8,7 @@ on:
       - ".github/workflows/release-ocis-backend.yml"
       - "images/ocis-subpath/**"
       - "release.yaml"
+      - "scripts/release/read_release.py"
 
 permissions:
   contents: read
