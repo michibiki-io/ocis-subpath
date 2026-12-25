@@ -39,4 +39,4 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          python3 scripts/release/read_release.py --base-sha "$BASE_SHA" --head-sha HEAD
+          python3 scripts/release/read_release.py --check-new-tags --base-sha "$BASE_SHA" --head-sha HEAD

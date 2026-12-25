@@ -4,9 +4,13 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[3]
+import sys
+sys.path.insert(0, str(ROOT / "scripts/release"))
+from read_release import check_new_release_tags, unpublished_targets
 
 
 class PublishInputsTests(unittest.TestCase):
@@ -56,3 +60,19 @@ class PublishInputsTests(unittest.TestCase):
                 result = self.resolve("pull_request", pull_request=accepted | invalid)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn("ocis_ref=", result.stdout)
+
+    def test_already_released_artifacts_are_not_published_again(self):
+        self.assertEqual(
+            unpublished_targets(
+                {"release_ocis": "true", "release_patcher": "true", "release_chart": "false"},
+                {"ocis": False, "patcher": True, "chart": True},
+            ),
+            {"release_ocis": "false", "release_patcher": "true", "release_chart": "false"},
+        )
+
+    @mock.patch("read_release.tag_exists", return_value=True)
+    def test_a_selected_existing_tag_is_a_preflight_error(self, tag_exists):
+        tags = {"ocis": "ocis/v9.0.0-subpath.1", "chart": "chart/v0.4.0"}
+        with self.assertRaisesRegex(SystemExit, "Release tags already exist"):
+            check_new_release_tags({"release_ocis": "true", "release_chart": "false"}, tags)
+        tag_exists.assert_called_once_with(tags["ocis"])

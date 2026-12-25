@@ -270,11 +270,27 @@ def validate_maintenance_release(
         raise SystemExit("release/8.0 requires a chart in the 0.2.x series starting at 0.2.12")
 
 
+def check_new_release_tags(targets: dict[str, str], tags: dict[str, str]) -> None:
+    collisions = [tag for component, tag in tags.items()
+                  if targets[f"release_{component}"] == "true" and tag_exists(tag)]
+    if collisions:
+        raise SystemExit("Release tags already exist; increment the affected artifact versions: " + ", ".join(collisions))
+
+
+def unpublished_targets(targets: dict[str, str], missing_releases: dict[str, bool]) -> dict[str, str]:
+    return {
+        key: value if missing_releases[key.removeprefix("release_")] else "false"
+        for key, value in targets.items()
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--file", default=str(ROOT / "release.yaml"))
     parser.add_argument("--base-sha", default="")
     parser.add_argument("--head-sha", default="")
+    parser.add_argument("--publish", action="store_true")
+    parser.add_argument("--check-new-tags", action="store_true")
     args = parser.parse_args()
 
     data = parse_release_yaml(Path(args.file))
@@ -289,12 +305,14 @@ def main() -> int:
     patcher_git_tag = f"patcher/{patcher_image_tag}"
     chart_git_tag = f"chart/v{current_chart_version}"
     validate_maintenance_release(data, current_chart_version)
-    missing_releases = {
-        "ocis": not release_artifact_exists(ocis_git_tag),
-        "patcher": not release_artifact_exists(patcher_git_tag),
-        "chart": not release_artifact_exists(chart_git_tag),
-    }
+    tags = {"ocis": ocis_git_tag, "patcher": patcher_git_tag, "chart": chart_git_tag}
+    missing_releases = {component: not release_artifact_exists(tag) for component, tag in tags.items()}
     targets = resolve_targets(data, previous, files, bool(args.base_sha and args.head_sha), missing_releases, chart_changed)
+
+    if args.check_new_tags:
+        check_new_release_tags(targets, tags)
+    if args.publish and not args.check_new_tags:
+        targets = unpublished_targets(targets, missing_releases)
 
     write_outputs(
         {
