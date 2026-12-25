@@ -39,4 +39,9 @@ jobs:
       - name: Preview main release artifacts
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: python3 scripts/release/read_release.py --publish --base-sha "$BASE_SHA" --head-sha HEAD
+        run: python3 scripts/release/read_release.py --publish --check-new-tags --base-sha "$BASE_SHA" --head-sha HEAD
+
+      - name: Run patcher tests, including WebDAV
+        run: |
+          node --version
+          python3 -m unittest discover -s images/web-assets-patcher/tests

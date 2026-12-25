@@ -156,4 +156,4 @@ make e2e-runner
 
 ## License
 
-The patcher code in this repository is Apache-2.0 unless stated otherwise. The patcher image redistributes built ownCloud Web assets and preserves upstream license notices under `/licenses`; review ownCloud Web's AGPL licensing implications before redistributing images externally.
+The image carries the upstream Apache-2.0 license notices and the MIT-licensed patcher.

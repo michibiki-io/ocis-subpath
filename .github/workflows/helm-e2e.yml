@@ -3,6 +3,8 @@ name: helm-e2e
 on:
   pull_request:
     paths:
+      - "release.yaml"
+      - "scripts/release/**"
       - "charts/ocis-subpath/**"
       - "images/ocis-subpath/**"
       - "images/web-assets-patcher/**"
