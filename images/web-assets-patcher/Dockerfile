@@ -3,7 +3,7 @@ ARG NODE_IMAGE=node:24-alpine
 FROM ${NODE_IMAGE} AS builder
 
 ARG OWNCLOUD_WEB_REPO=https://github.com/owncloud/web.git
-ARG OWNCLOUD_WEB_REF=v12.3.2
+ARG OWNCLOUD_WEB_REF=v12.3.6
 
 ENV PNPM_HOME=/pnpm
 ENV PATH=/pnpm:$PATH
