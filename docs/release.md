@@ -270,3 +270,11 @@ Update chart defaults to consume the above images:
 ```text
 chart/v0.3.0
 ```
+
+
+## Retrying a release
+
+If a job fails after creating a tag, retry the failed job for the same commit.
+When a fix requires a new commit, increment the affected image's `subpath.N`
+or the chart patch version before publishing. An existing tag stays on the
+commit it originally identified.

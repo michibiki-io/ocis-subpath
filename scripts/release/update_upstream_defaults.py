@@ -115,6 +115,8 @@ def main() -> int:
                 "changed": "false",
                 "current_ocis_ref": current_ocis_ref,
                 "current_web_ref": current_web_ref,
+                "next_ocis_ref": latest_ocis_ref,
+                "next_web_ref": latest_web_ref,
                 "next_ocis_tag": current_ocis_tag,
                 "next_web_tag": current_patcher_tag,
             }
@@ -141,6 +143,27 @@ def main() -> int:
         )
         build_script_path.write_text(build_script, encoding="utf-8")
 
+        for relative_path, replacements in (
+            ("images/web-assets-patcher/Dockerfile", (
+                (r"^ARG OWNCLOUD_WEB_REF=.*$", f"ARG OWNCLOUD_WEB_REF={latest_web_ref}"),
+            )),
+            ("compose/.env.example", (
+                (r"^OWNCLOUD_WEB_REF=.*$", f"OWNCLOUD_WEB_REF={latest_web_ref}"),
+                (r"^OCIS_VERSION=.*$", f"OCIS_VERSION={latest_ocis_ref[1:]}"),
+            )),
+            ("compose/docker-compose.yml", (
+                (r"(?<=OWNCLOUD_WEB_REF:-)v[0-9.]+", latest_web_ref),
+                (r"(?<=OCIS_REF:-)v[0-9.]+", latest_ocis_ref),
+                (r"(?<=OCIS_VERSION:-)[0-9.]+", latest_ocis_ref[1:]),
+            )),
+        ):
+            path = ROOT / relative_path
+            if path.exists():
+                content = path.read_text()
+                for pattern, replacement in replacements:
+                    content = replace_once(pattern, replacement, content, relative_path)
+                path.write_text(content)
+
         if e2e_doc_path.exists():
             e2e_doc = e2e_doc_path.read_text(encoding="utf-8")
             e2e_doc = re.sub(
@@ -148,6 +171,7 @@ def main() -> int:
                 f"ocis-web-assets-patcher:{next_web_tag}",
                 e2e_doc,
             )
+            e2e_doc = re.sub(r"^OWNCLOUD_WEB_REF=v[0-9.]+", f"OWNCLOUD_WEB_REF={latest_web_ref}", e2e_doc, flags=re.MULTILINE)
             e2e_doc_path.write_text(e2e_doc, encoding="utf-8")
 
     write_outputs(
@@ -155,6 +179,8 @@ def main() -> int:
             "changed": "true",
             "current_ocis_ref": current_ocis_ref,
             "current_web_ref": current_web_ref,
+            "next_ocis_ref": latest_ocis_ref,
+            "next_web_ref": latest_web_ref,
             "next_ocis_tag": next_ocis_tag,
             "next_web_tag": next_web_tag,
             "next_chart_version": sync_result["chart_version"],

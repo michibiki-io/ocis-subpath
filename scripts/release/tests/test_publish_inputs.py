@@ -36,14 +36,23 @@ class PublishInputsTests(unittest.TestCase):
         result = self.resolve("workflow_dispatch", "refs/heads/main")
         self.assertNotEqual(result.returncode, 0)
 
-    def test_unlabeled_or_wrong_base_merge_cannot_publish(self):
-        for branch, labels in (
-            ("release/8.0", []),
-            ("main", [{"name": "release-on-merge"}]),
+    def test_labeled_merge_on_the_maintenance_branch_is_required(self):
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+        branch = "release/8.0"
+        accepted = dict(
+            merged=True, base={"ref": branch, "sha": head}, merge_commit_sha=head,
+            labels=[{"name": "release-on-merge"}],
+        )
+        result = self.resolve("pull_request", pull_request=accepted)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("ocis_ref=v8.0.", result.stdout)
+
+        for invalid in (
+            {"labels": []},
+            {"base": {"ref": "main", "sha": head}},
+            {"merged": False},
         ):
-            with self.subTest(branch=branch):
-                result = self.resolve(
-                    "pull_request", pull_request={"merged": True, "base": {"ref": branch}, "labels": labels},
-                )
+            with self.subTest(invalid=invalid):
+                result = self.resolve("pull_request", pull_request=accepted | invalid)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertNotIn("release_ocis=true", result.stdout)
+                self.assertNotIn("ocis_ref=", result.stdout)

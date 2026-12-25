@@ -19,6 +19,36 @@ SPEC.loader.exec_module(update_upstream_defaults)
 
 
 class UpdateUpstreamDefaultsTests(unittest.TestCase):
+    @mock.patch.object(update_upstream_defaults.subprocess, "check_output", return_value="")
+    def test_tracking_outputs_publish_refs_and_advance_local_defaults(self, _git):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in (
+                "release.yaml", "charts/ocis-subpath/Chart.yaml", "charts/ocis-subpath/values.yaml",
+                "images/ocis-subpath/Dockerfile", "images/web-assets-patcher/Dockerfile",
+                "scripts/build-patcher-image.sh", "compose/.env.example", "compose/docker-compose.yml",
+            ):
+                target = root / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text((update_upstream_defaults.ROOT / name).read_text())
+            release = update_upstream_defaults.parse_release_yaml(root / "release.yaml")
+            refs = [release[key]["upstreamRef"].rsplit(".", 1) for key in ("ocis", "web")]
+            ocis, web = [f"{prefix}.{int(patch) + 1}" for prefix, patch in refs]
+            for current in (False, True):
+                output = io.StringIO()
+                with (
+                    mock.patch.object(update_upstream_defaults, "ROOT", root),
+                    mock.patch.object(sys, "argv", ["update_upstream_defaults.py", "--ocis-ref", ocis, "--web-ref", web]),
+                    mock.patch.dict("os.environ", {"GITHUB_OUTPUT": ""}),
+                    contextlib.redirect_stdout(output),
+                ):
+                    self.assertEqual(update_upstream_defaults.main(), 0)
+                self.assertIn(f"changed={str(not current).lower()}", output.getvalue())
+                self.assertIn(f"next_ocis_ref={ocis}", output.getvalue())
+                self.assertIn(f"next_web_ref={web}", output.getvalue())
+            self.assertIn(f"OWNCLOUD_WEB_REF={web}", (root / "compose/.env.example").read_text())
+            self.assertIn(f"OCIS_REF:-{ocis}", (root / "compose/docker-compose.yml").read_text())
+
     @mock.patch.object(update_upstream_defaults.subprocess, "check_output", return_value="patcher/web-v12.3.6-subpath.1\npatcher/web-v12.3.6-subpath.4\n")
     def test_next_web_tag_does_not_reuse_a_published_revision(self, _git):
         self.assertEqual(

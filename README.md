@@ -50,9 +50,9 @@ The canonical E2E flow runs the Helm chart on kind. Validation flows, Playwright
 
 Release streams are split by artifact:
 
-- patched oCIS backend image: `ocis/v8.0.4-subpath.1`
-- ownCloud Web assets patcher image: `patcher/web-v12.4.0-subpath.3`
-- Helm chart: `chart/v0.2.5`
+- patched oCIS backend image: `ocis/v8.0.12-subpath.1`
+- ownCloud Web assets patcher image: `patcher/web-v12.3.6-subpath.1`
+- Helm chart: `chart/v0.2.12`
 
 The upstream tracking workflow opens an issue and a draft PR when `owncloud/ocis` or `owncloud/web` moves. Generated PRs get `release-on-merge` by default; closing the PR discards the proposed version changes, while merging it publishes the release artifacts. Release details are documented in [docs/release.md](docs/release.md).
 
@@ -91,8 +91,8 @@ Chart 固有の詳細は [charts/ocis-subpath/README.md](charts/ocis-subpath/REA
 
 リリース系列は artifact ごとに分かれています。
 
-- patched oCIS backend image: `ocis/v8.0.4-subpath.1`
-- ownCloud Web assets patcher image: `patcher/web-v12.4.0-subpath.3`
-- Helm chart: `chart/v0.2.5`
+- patched oCIS backend image: `ocis/v8.0.12-subpath.1`
+- ownCloud Web assets patcher image: `patcher/web-v12.3.6-subpath.1`
+- Helm chart: `chart/v0.2.12`
 
 Upstream tracking workflow は `owncloud/ocis` または `owncloud/web` が更新されたときに issue と draft PR を作成します。生成された PR にはデフォルトで `release-on-merge` が付与されます。PR を close すると提案された version 変更は破棄され、merge すると release artifacts が公開されます。リリースの詳細は [docs/release.md](docs/release.md) に記載しています。
