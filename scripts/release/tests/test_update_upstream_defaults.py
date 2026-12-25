@@ -19,7 +19,16 @@ SPEC.loader.exec_module(update_upstream_defaults)
 
 
 class UpdateUpstreamDefaultsTests(unittest.TestCase):
-    def test_next_tags_preserve_ocis_revision_when_only_web_moves(self) -> None:
+    @mock.patch.object(update_upstream_defaults.subprocess, "check_output", return_value="patcher/web-v12.3.6-subpath.1\npatcher/web-v12.3.6-subpath.4\n")
+    def test_next_web_tag_does_not_reuse_a_published_revision(self, _git):
+        self.assertEqual(
+            update_upstream_defaults.next_web_tag_for_ref("v12.3.6", "v12.3.5", "web-v12.3.5-subpath.1"),
+            "web-v12.3.6-subpath.5",
+        )
+
+
+    @mock.patch.object(update_upstream_defaults.subprocess, "check_output", return_value="")
+    def test_next_tags_preserve_ocis_revision_when_only_web_moves(self, _git) -> None:
         self.assertEqual(
             update_upstream_defaults.next_ocis_tag_for_ref(
                 "v8.0.1",
@@ -37,7 +46,8 @@ class UpdateUpstreamDefaultsTests(unittest.TestCase):
             "web-v12.3.4-subpath.1",
         )
 
-    def test_next_tags_preserve_web_revision_when_only_ocis_moves(self) -> None:
+    @mock.patch.object(update_upstream_defaults.subprocess, "check_output", return_value="")
+    def test_next_tags_preserve_web_revision_when_only_ocis_moves(self, _git) -> None:
         self.assertEqual(
             update_upstream_defaults.next_ocis_tag_for_ref(
                 "v8.0.2",

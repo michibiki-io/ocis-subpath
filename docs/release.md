@@ -2,6 +2,13 @@
 
 This project has three independent release streams. They are intentionally not forced onto one shared version number.
 
+This branch maintains oCIS 8.0.x. The first maintenance bundle is
+oCIS `8.0.12-subpath.1`, standalone Web `web-v12.3.6-subpath.1`, and
+Helm Chart `0.2.12`. Later chart updates use the `0.2.x` series.
+The default branch tracks upstream releases. On this branch, a merge into
+`release/8.0` with `release-on-merge` or a manual run on `release/8.0`
+publishes from the checked-out `release.yaml`.
+
 ## Release streams
 
 `release.yaml` declares backend and patcher artifact versions. The Helm chart version and app version are read from `charts/ocis-subpath/Chart.yaml`. On `release-on-merge` PRs, release targets are inferred from the changed files.

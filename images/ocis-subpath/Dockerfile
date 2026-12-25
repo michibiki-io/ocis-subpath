@@ -1,5 +1,5 @@
 ARG OCIS_REPO=https://github.com/owncloud/ocis.git
-ARG OCIS_REF=v8.0.5
+ARG OCIS_REF=v8.0.12
 
 FROM owncloudci/nodejs:24 AS source
 
@@ -15,8 +15,11 @@ RUN for patch in /patches/*.patch; do git apply --3way "$patch"; done
 WORKDIR /src/ocis/ocis
 RUN make ci-node-generate
 
-FROM owncloudci/golang:1.25 AS build
+FROM golang:1.26.10-alpine3.23 AS build
 
+RUN apk add --no-cache bash build-base git pkgconf vips-dev
+
+ENV GOTOOLCHAIN=local
 ENV PATH="/go/bin:/usr/local/go/bin:${PATH}"
 
 COPY --from=source /src/ocis /ocis
