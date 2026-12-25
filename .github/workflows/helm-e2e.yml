@@ -35,6 +35,10 @@ jobs:
 
       - name: Generate video fixture
         run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
           mkdir -p .tmp/e2e-assets
           ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc=size=320x180:rate=24 \
             -t 18 -c:v libvpx -b:v 350k -an .tmp/e2e-assets/Big_Buck_Bunny_alt.webm
