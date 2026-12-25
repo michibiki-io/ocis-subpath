@@ -34,7 +34,7 @@ PATCHER_IMAGE_TAG="${PATCHER_IMAGE_TAG:-e2e}"
 PATCHER_IMAGE_NAME="${PATCHER_IMAGE_NAME:-${PATCHER_IMAGE_REPOSITORY}:${PATCHER_IMAGE_TAG}}"
 PATCHER_IMAGE_PULL_POLICY="${PATCHER_IMAGE_PULL_POLICY:-IfNotPresent}"
 OCIS_IMAGE_REPOSITORY="${OCIS_IMAGE_REPOSITORY:-ocis-subpath}"
-OCIS_IMAGE_TAG="${OCIS_IMAGE_TAG:-8.0.1-e2e}"
+OCIS_IMAGE_TAG="${OCIS_IMAGE_TAG:-e2e}"
 OCIS_IMAGE_NAME="${OCIS_IMAGE_NAME:-${OCIS_IMAGE_REPOSITORY}:${OCIS_IMAGE_TAG}}"
 OCIS_IMAGE_PULL_POLICY="${OCIS_IMAGE_PULL_POLICY:-IfNotPresent}"
 E2E_USERNAME="${E2E_USERNAME:-admin}"
@@ -140,6 +140,7 @@ require_command kind
 require_command kubectl
 require_command helm
 require_command curl
+require_command python3
 
 cd "${ROOT_DIR}"
 mkdir -p "${TMP_DIR}"
@@ -150,11 +151,25 @@ BASE_URL="https://${INGRESS_HOST}:${LOCAL_PORT}${SUBPATH}"
 log "running helm lint..."
 helm lint charts/ocis-subpath
 
-log "building patcher image for kind..."
-IMAGE_NAME="${PATCHER_IMAGE_NAME}" "${ROOT_DIR}/scripts/build-patcher-image.sh"
+release_inputs="$(GITHUB_OUTPUT= GITHUB_TOKEN= python3 scripts/release/read_release.py)"
+while IFS='=' read -r key value; do
+  case "${key}" in
+    ocis_ref) ocis_ref="${value}" ;;
+    ocis_repo) ocis_repo="${value}" ;;
+    web_ref) web_ref="${value}" ;;
+    web_repo) web_repo="${value}" ;;
+    web_source_dir) web_source_dir="${value}" ;;
+  esac
+done <<< "${release_inputs}"
 
-log "building patched oCIS image for kind..."
-docker build -t "${OCIS_IMAGE_NAME}" "${ROOT_DIR}/images/ocis-subpath"
+log "building patcher image for kind from ${web_ref}..."
+OWNCLOUD_WEB_REF="${web_ref}" OWNCLOUD_WEB_REPO="${web_repo}" \
+  OWNCLOUD_WEB_SOURCE_DIR="${web_source_dir}" IMAGE_NAME="${PATCHER_IMAGE_NAME}" \
+  "${ROOT_DIR}/scripts/build-patcher-image.sh"
+
+log "building patched oCIS image for kind from ${ocis_ref}..."
+docker build --build-arg "OCIS_REF=${ocis_ref}" --build-arg "OCIS_REPO=${ocis_repo}" \
+  -t "${OCIS_IMAGE_NAME}" "${ROOT_DIR}/images/ocis-subpath"
 
 if kind get clusters | grep -qx "${CLUSTER_NAME}"; then
   log "kind cluster already exists: ${CLUSTER_NAME}"

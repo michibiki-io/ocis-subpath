@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+import subprocess
 from pathlib import Path
 
 
@@ -65,16 +66,26 @@ def web_ref_from_tag(tag: str) -> str:
     return f"v{match.group('version')}" if match else ""
 
 
+def unused_tag(namespace: str, version: str) -> str:
+    stem = f"{version}-subpath."
+    tags = subprocess.check_output(
+        ["git", "tag", "--list", f"{namespace}{stem}*"], cwd=ROOT, text=True,
+    )
+    revisions = [int(tag.rsplit(".", 1)[1]) for tag in tags.splitlines()
+                 if tag.rsplit(".", 1)[1].isdigit()]
+    return f"{stem}{max(revisions, default=0) + 1}"
+
+
 def next_ocis_tag_for_ref(latest_ref: str, current_ref: str, current_tag: str) -> str:
     if latest_ref == current_ref and current_tag:
         return current_tag
-    return f"{latest_ref.removeprefix('v')}-subpath.1"
+    return unused_tag("ocis/v", latest_ref[1:])
 
 
 def next_web_tag_for_ref(latest_ref: str, current_ref: str, current_tag: str) -> str:
     if latest_ref == current_ref and current_tag:
         return current_tag
-    return f"web-v{latest_ref.removeprefix('v')}-subpath.1"
+    return unused_tag("patcher/", f"web-{latest_ref}")
 
 
 def write_outputs(values: dict[str, str]) -> None:
@@ -149,6 +160,27 @@ def main() -> int:
         )
         build_script_path.write_text(build_script, encoding="utf-8")
 
+        for relative_path, replacements in (
+            ("images/web-assets-patcher/Dockerfile", (
+                (r"^ARG OWNCLOUD_WEB_REF=.*$", f"ARG OWNCLOUD_WEB_REF={next_web_ref}"),
+            )),
+            ("compose/.env.example", (
+                (r"^OWNCLOUD_WEB_REF=.*$", f"OWNCLOUD_WEB_REF={next_web_ref}"),
+                (r"^OCIS_VERSION=.*$", f"OCIS_VERSION={next_ocis_ref[1:]}"),
+            )),
+            ("compose/docker-compose.yml", (
+                (r"(?<=OWNCLOUD_WEB_REF:-)v[0-9.]+", next_web_ref),
+                (r"(?<=OCIS_REF:-)v[0-9.]+", next_ocis_ref),
+                (r"(?<=OCIS_VERSION:-)[0-9.]+", next_ocis_ref[1:]),
+            )),
+        ):
+            path = ROOT / relative_path
+            if path.exists():
+                content = path.read_text()
+                for pattern, replacement in replacements:
+                    content = replace_once(pattern, replacement, content, relative_path)
+                path.write_text(content)
+
         if e2e_doc_path.exists():
             e2e_doc = e2e_doc_path.read_text(encoding="utf-8")
             e2e_doc = re.sub(
@@ -156,6 +188,7 @@ def main() -> int:
                 f"ocis-web-assets-patcher:{next_web_tag}",
                 e2e_doc,
             )
+            e2e_doc = re.sub(r"^OWNCLOUD_WEB_REF=v[0-9.]+", f"OWNCLOUD_WEB_REF={next_web_ref}", e2e_doc, flags=re.MULTILINE)
             e2e_doc_path.write_text(e2e_doc, encoding="utf-8")
 
     outputs = {

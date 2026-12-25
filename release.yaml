@@ -1,11 +1,12 @@
 release:
   mode: auto
 ocis:
-  upstreamRef: v8.2.4
-  imageTag: 8.2.4-subpath.1
+  upstreamRef: v9.0.0
+  imageTag: 9.0.0-subpath.1
   repo: https://github.com/owncloud/ocis.git
 web:
-  upstreamRef: v12.5.0
-  repo: https://github.com/owncloud/web.git
+  upstreamRef: v9.0.0
+  repo: https://github.com/owncloud/ocis.git
+  sourceDir: web
 patcher:
-  imageTag: web-v12.5.0-subpath.1
+  imageTag: web-v9.0.0-subpath.1

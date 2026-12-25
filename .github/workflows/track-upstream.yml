@@ -12,28 +12,68 @@ permissions:
 
 jobs:
   track:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - series: "8.0"
+            branch: release/8.0
+          - series: "9.0"
+            branch: main
     runs-on: ubuntu-latest
     steps:
-      - name: Check out source
+      - name: Check out tracking tools
         uses: actions/checkout@v6
         with:
+          path: tracking-tools
+          persist-credentials: false
+
+      - name: Check target branch
+        id: target
+        env:
+          TARGET_BRANCH: ${{ matrix.branch }}
+        run: |
+          set -euo pipefail
+          if git -C tracking-tools ls-remote --exit-code --heads origin "refs/heads/$TARGET_BRANCH"; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            status=$?
+            if [ "$status" -ne 2 ]; then exit "$status"; fi
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out release branch
+        if: steps.target.outputs.exists == 'true'
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ matrix.branch }}
+          path: release-branch
+          fetch-depth: 0
           token: ${{ secrets.UPSTREAM_TRACKING_TOKEN || secrets.GITHUB_TOKEN }}
 
-      - name: Inspect upstream releases
+      - name: Resolve the upstream source pair
+        if: steps.target.outputs.exists == 'true'
+        id: upstream
         env:
           GH_TOKEN: ${{ github.token }}
+          SERIES: ${{ matrix.series }}
         run: |
           set -euo pipefail
           gh api --paginate --slurp 'repos/owncloud/ocis/releases?per_page=100' > "$RUNNER_TEMP/ocis-releases.json"
-          gh api --paginate --slurp 'repos/owncloud/web/releases?per_page=100' > "$RUNNER_TEMP/web-releases.json"
+          python3 tracking-tools/scripts/release/upstream_series.py \
+            --series "$SERIES" --releases "$RUNNER_TEMP/ocis-releases.json" --checkout release-branch
 
       - name: Update defaults for draft PR
+        if: steps.upstream.outputs.update == 'true'
         id: update
+        working-directory: release-branch
+        env:
+          OCIS_REF: ${{ steps.upstream.outputs.ocis_ref }}
+          WEB_REF: ${{ steps.upstream.outputs.web_ref }}
         run: |
           set -euo pipefail
-          python3 scripts/release/update_upstream_defaults.py \
-            --ocis-releases "$RUNNER_TEMP/ocis-releases.json" \
-            --web-releases "$RUNNER_TEMP/web-releases.json"
+          python3 scripts/release/update_upstream_defaults.py --ocis-ref "$OCIS_REF" --web-ref "$WEB_REF"
 
       - name: Stop when upstream has not moved
         if: steps.update.outputs.changed != 'true'
@@ -42,6 +82,7 @@ jobs:
           echo "No upstream movement detected."
 
       - name: Validate updated defaults
+        working-directory: release-branch
         if: steps.update.outputs.changed == 'true'
         run: |
           set -euo pipefail
@@ -150,6 +191,8 @@ jobs:
         uses: peter-evans/create-pull-request@v7
         with:
           token: ${{ secrets.UPSTREAM_TRACKING_TOKEN }}
+          path: release-branch
+          base: ${{ matrix.branch }}
           branch: automation/upstream-${{ steps.update.outputs.next_ocis_ref }}-${{ steps.update.outputs.next_web_ref }}
           delete-branch: true
           draft: true

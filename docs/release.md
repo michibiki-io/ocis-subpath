@@ -2,6 +2,24 @@
 
 This project has three independent release streams. They are intentionally not forced onto one shared version number.
 
+## Release lines
+
+| Branch | oCIS | Web source | Chart series |
+| --- | --- | --- | --- |
+| `main` | 9.0.x | `web/` at the same upstream oCIS tag | 0.4.x |
+| `release/8.0` | 8.0.x | Standalone ownCloud Web specified in the tagged oCIS Makefile | 0.2.12 and later in 0.2.x |
+
+The oCIS 9.0.0 assets patcher image uses `web-v9.0.0-subpath.1`. The
+version in this tag describes the upstream oCIS source. Older standalone Web
+tags remain unchanged. The upstream tracker runs from `main` and opens a
+separate draft PR targeting each eligible branch. It skips the 8.0 job's PR
+until that branch is on at least oCIS 8.0.12 and Chart 0.2.12.
+
+On each branch, a merge with `release-on-merge` or manual execution on the
+target release branch resolves publication inputs from the checked-out release
+definition. An image and chart must pass the branch's PR verification before
+publishing.
+
 ## Release streams
 
 `release.yaml` declares backend and patcher artifact versions. The Helm chart version and app version are read from `charts/ocis-subpath/Chart.yaml`. On `release-on-merge` PRs, release targets are inferred from the changed files.
@@ -23,7 +41,7 @@ For bootstrap releases and retry recovery, a target is also inferred when its ex
 - patcher: `patcher/<patcher.imageTag>`
 - chart: `chart/v<charts/ocis-subpath/Chart.yaml version>`
 
-Manual overrides are still supported when needed:
+Set component overrides in the checked-in release definition when needed:
 
 ```yaml
 release:
@@ -38,7 +56,7 @@ release:
 The backend image version is anchored to the upstream oCIS version.
 
 ```text
-ghcr.io/<owner>/ocis-subpath:8.0.1-subpath.1
+ghcr.io/<owner>/ocis-subpath:9.0.0-subpath.1
 ```
 
 The format is:
@@ -58,11 +76,11 @@ The workflow builds `images/ocis-subpath` and pushes `ghcr.io/<owner>/ocis-subpa
 
 ### ownCloud Web assets patcher image
 
-The patcher image version is anchored to the upstream ownCloud Web version and this repository's patch revision. The `subpath.N` suffix is the patcher revision for that upstream Web bundle.
+For the in-tree Web bundle, the patcher tag uses the oCIS version. The `subpath.N` suffix is the patcher revision for that upstream bundle.
 
 ```text
-ghcr.io/<owner>/ocis-web-assets-patcher:web-v12.3.3-subpath.1
-ghcr.io/<owner>/ocis-web-assets-patcher:web-12.3.3-subpath.1
+ghcr.io/<owner>/ocis-web-assets-patcher:web-v9.0.0-subpath.1
+ghcr.io/<owner>/ocis-web-assets-patcher:web-9.0.0-subpath.1
 ```
 
 Release triggers:
@@ -77,7 +95,7 @@ The `web-v...-subpath.N` tag describes both the bundled upstream ownCloud Web co
 The chart uses normal Helm SemVer. It represents the Kubernetes manifests, schema, and default image tag combination.
 
 ```text
-oci://ghcr.io/<owner>/charts/ocis-subpath --version 0.2.0
+oci://ghcr.io/<owner>/charts/ocis-subpath --version 0.4.0
 ```
 
 Release triggers:
@@ -99,9 +117,14 @@ The manual chart release workflow does not accept a version override; it package
 
 Upstream tracking is deliberately separate from publishing.
 
-The `Track upstream releases` workflow runs weekly and can also be started manually. It reads all pages of published GitHub releases for `owncloud/ocis` and `owncloud/web`. For each component, it selects the highest stable `vMAJOR.MINOR.PATCH` tag by SemVer. Drafts, prereleases, and tags outside this format are excluded.
+Run `Track upstream releases` from `main`. Its weekly schedule and manual
+dispatch select the newest published stable oCIS tag independently within
+8.0.x and 9.0.x. The 9.0 job uses Web from the same tag. The 8.0 job reads
+`WEB_ASSETS_VERSION` from the selected oCIS tag and targets `release/8.0`
+after its maintenance defaults are ready.
 
-The workflow compares each candidate with its current upstream ref in `release.yaml`. An equal or older candidate keeps that component's ref and image tag, including its patch revision. When either component upgrades, the workflow opens an `upstream-tracking` issue and a draft PR for the resulting pair. This workflow does not build or push release images.
+An update opens an issue and a draft PR against the matching branch.
+An equal or older oCIS tag leaves its release inputs in place.
 
 The draft PR updates:
 
@@ -112,7 +135,7 @@ The draft PR updates:
 - `charts/ocis-subpath/Chart.yaml` chart patch version and `appVersion`
 - `docs/e2e.md` example patcher image tag
 
-The tracking script calls `scripts/release/sync_chart_defaults.py` even when only a prior `release.yaml` / chart-default drift needs correction, so the generated draft PR also repairs default image tag drift.
+The tracking script synchronizes the chart defaults as part of each proposed version update.
 
 The expected flow is:
 
@@ -122,7 +145,7 @@ The expected flow is:
 4. A human closes the PR if the update is not acceptable, or marks it ready and merges it if it is acceptable.
 5. The `release-on-merge` label triggers backend, patcher, and chart release workflows after merge.
 
-This keeps GHCR releases tied to validated commits. Automatic upstream release detection should not directly publish images because upstream oCIS or ownCloud Web can break the local patch set, frontend URL assumptions, or E2E behavior. Closing the draft PR discards the proposed version changes because they never reach `main`.
+This keeps GHCR releases tied to validated commits. Automatic upstream release detection should not directly publish images because upstream oCIS or ownCloud Web can break the local patch set, frontend URL assumptions, or E2E behavior. Closing the draft PR discards the proposed version changes before they reach the target branch.
 
 The generated draft PR includes the `release-on-merge` label by default. Merging that PR is the explicit release approval. Remove the label before merging if the defaults should be merged without publishing release artifacts.
 
@@ -258,3 +281,11 @@ Update chart defaults to consume the above images:
 ```text
 chart/v0.3.0
 ```
+
+
+## Retrying a release
+
+If a job fails after creating a tag, retry the failed job for the same commit.
+When a fix requires a new commit, increment the affected image's `subpath.N`
+or the chart patch version before publishing. An existing tag stays on the
+commit it originally identified.

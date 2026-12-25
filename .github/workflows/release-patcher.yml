@@ -5,19 +5,6 @@ on:
     types:
       - closed
   workflow_dispatch:
-    inputs:
-      owncloud_web_ref:
-        description: "Upstream ownCloud Web ref to build, for example v12.3.3"
-        required: true
-        default: "v12.3.3"
-      web_patch_revision:
-        description: "Patch revision for this ownCloud Web ref"
-        required: true
-        default: "1"
-      owncloud_web_repo:
-        description: "Upstream ownCloud Web repository"
-        required: true
-        default: "https://github.com/owncloud/web.git"
 
 permissions:
   contents: write
@@ -30,7 +17,7 @@ concurrency:
 jobs:
   release:
     if: >-
-      github.event_name != 'pull_request' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (
         github.event.pull_request.merged == true &&
         github.event.pull_request.base.ref == 'main' &&
@@ -44,72 +31,11 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
 
-      - name: Resolve release variables
+      - name: Resolve release inputs
         id: vars
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          REF_NAME: ${{ github.ref_name }}
-          INPUT_WEB_REF: ${{ inputs.owncloud_web_ref }}
-          INPUT_WEB_PATCH_REVISION: ${{ inputs.web_patch_revision }}
-          INPUT_WEB_REPO: ${{ inputs.owncloud_web_repo }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.merge_commit_sha }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-
-          if [ "${EVENT_NAME}" = "pull_request" ]; then
-            git fetch --force --tags origin
-            GITHUB_OUTPUT= python3 scripts/release/sync_chart_defaults.py --check --base-ref "${PR_BASE_SHA}"
-            original_output="${GITHUB_OUTPUT}"
-            tmp_output="$(mktemp)"
-            GITHUB_OUTPUT="${tmp_output}" python3 scripts/release/read_release.py \
-              --base-sha "${PR_BASE_SHA}" \
-              --head-sha "${PR_HEAD_SHA}"
-            # shellcheck disable=SC1090
-            . "${tmp_output}"
-            rm -f "${tmp_output}"
-            GITHUB_OUTPUT="${original_output}"
-            web_patch_revision="${patcher_image_tag##*-subpath.}"
-            web_compat_tag="${patcher_image_tag}"
-            web_image_tag="${web_compat_tag/web-v/web-}"
-            git_tag="${patcher_git_tag}"
-            create_tag="true"
-          else
-            release_patcher="true"
-            web_ref="${INPUT_WEB_REF}"
-            if [[ "${web_ref}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              web_ref="v${web_ref}"
-            fi
-            if ! [[ "${web_ref}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "owncloud_web_ref must look like v12.3.3" >&2
-              exit 1
-            fi
-            if ! [[ "${INPUT_WEB_PATCH_REVISION}" =~ ^[0-9]+$ ]]; then
-              echo "web_patch_revision must be numeric" >&2
-              exit 1
-            fi
-            web_patch_revision="${INPUT_WEB_PATCH_REVISION}"
-            git_tag="patcher/web-${web_ref}-subpath.${web_patch_revision}"
-            web_repo="${INPUT_WEB_REPO}"
-            create_tag="true"
-          fi
-
-          if [ "${EVENT_NAME}" != "pull_request" ]; then
-            web_compat_tag="web-${web_ref}-subpath.${web_patch_revision}"
-            web_image_tag="web-${web_ref#v}-subpath.${web_patch_revision}"
-          fi
-
-          {
-            echo "web_ref=${web_ref}"
-            echo "web_repo=${web_repo}"
-            echo "web_patch_revision=${web_patch_revision}"
-            echo "web_compat_tag=${web_compat_tag}"
-            echo "web_image_tag=${web_image_tag}"
-            echo "git_tag=${git_tag}"
-            echo "create_tag=${create_tag}"
-            echo "release_patcher=${release_patcher}"
-          } >> "${GITHUB_OUTPUT}"
+        run: bash scripts/release/publish_inputs.sh
 
       - name: Stop when patcher release is disabled
         if: steps.vars.outputs.release_patcher != 'true'
@@ -118,10 +44,10 @@ jobs:
           echo "release.patcher=false in release.yaml. Skipping patcher release."
 
       - name: Create and push release tag
-        if: steps.vars.outputs.release_patcher == 'true' && steps.vars.outputs.create_tag == 'true'
+        if: steps.vars.outputs.release_patcher == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          GIT_TAG: ${{ steps.vars.outputs.git_tag }}
+          GIT_TAG: ${{ steps.vars.outputs.patcher_git_tag }}
         run: bash scripts/release/create_release_tag.sh
 
       - name: Run patcher unit tests
@@ -154,6 +80,13 @@ jobs:
           owner="${GHCR_OWNER,,}"
           echo "name=ghcr.io/${owner}/ocis-web-assets-patcher" >> "${GITHUB_OUTPUT}"
 
+      - name: Resolve patcher compatibility tag
+        if: steps.vars.outputs.release_patcher == 'true'
+        id: aliases
+        env:
+          PATCHER_TAG: ${{ steps.vars.outputs.patcher_image_tag }}
+        run: echo "tag=${PATCHER_TAG/web-v/web-}" >> "${GITHUB_OUTPUT}"
+
       - name: Generate Docker metadata
         if: steps.vars.outputs.release_patcher == 'true'
         id: meta
@@ -161,8 +94,8 @@ jobs:
         with:
           images: ${{ steps.image.outputs.name }}
           tags: |
-            type=raw,value=${{ steps.vars.outputs.web_compat_tag }}
-            type=raw,value=${{ steps.vars.outputs.web_image_tag }}
+            type=raw,value=${{ steps.vars.outputs.patcher_image_tag }}
+            type=raw,value=${{ steps.aliases.outputs.tag }}
 
       - name: Build and push patcher image
         if: steps.vars.outputs.release_patcher == 'true'
@@ -176,6 +109,7 @@ jobs:
           build-args: |
             OWNCLOUD_WEB_REPO=${{ steps.vars.outputs.web_repo }}
             OWNCLOUD_WEB_REF=${{ steps.vars.outputs.web_ref }}
+            OWNCLOUD_WEB_SOURCE_DIR=${{ steps.vars.outputs.web_source_dir }}
             BUILD_DATE=${{ github.event.repository.updated_at }}
             VCS_REF=${{ github.sha }}
           tags: ${{ steps.meta.outputs.tags }}
@@ -193,8 +127,8 @@ jobs:
           ownCloud Web assets patcher image.
 
           - Upstream ownCloud Web ref: \`${{ steps.vars.outputs.web_ref }}\`
-          - Patcher tag: \`${{ steps.vars.outputs.web_compat_tag }}\`
-          - Image: \`${{ steps.image.outputs.name }}:${{ steps.vars.outputs.web_compat_tag }}\`
+          - Patcher tag: \`${{ steps.vars.outputs.patcher_image_tag }}\`
+          - Image: \`${{ steps.image.outputs.name }}:${{ steps.vars.outputs.patcher_image_tag }}\`
 
           The \`web-...-subpath.N\` tag describes both the upstream ownCloud Web bundle compatibility and this repository's patch revision.
           EOF
@@ -203,7 +137,7 @@ jobs:
         if: steps.vars.outputs.release_patcher == 'true'
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ steps.vars.outputs.git_tag }}
-          name: Web assets patcher ${{ steps.vars.outputs.web_compat_tag }}
+          tag_name: ${{ steps.vars.outputs.patcher_git_tag }}
+          name: Web assets patcher ${{ steps.vars.outputs.patcher_image_tag }}
           body_path: release-notes.md
           generate_release_notes: false
