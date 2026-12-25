@@ -5,19 +5,6 @@ on:
     types:
       - closed
   workflow_dispatch:
-    inputs:
-      ocis_ref:
-        description: "Upstream ownCloud oCIS ref to build, for example v8.0.1"
-        required: true
-        default: "v8.0.1"
-      patch_revision:
-        description: "Subpath patch revision for this upstream ref"
-        required: true
-        default: "1"
-      ocis_repo:
-        description: "Upstream oCIS repository"
-        required: true
-        default: "https://github.com/owncloud/ocis.git"
 
 permissions: {}
 
@@ -30,7 +17,7 @@ jobs:
     permissions:
       contents: write
     if: >-
-      github.event_name != 'pull_request' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (
         github.event.pull_request.merged == true &&
         github.event.pull_request.base.ref == 'main' &&
@@ -42,10 +29,9 @@ jobs:
       source_sha: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
       ocis_ref: ${{ steps.vars.outputs.ocis_ref }}
       ocis_repo: ${{ steps.vars.outputs.ocis_repo }}
-      patch_revision: ${{ steps.vars.outputs.patch_revision }}
-      image_tag: ${{ steps.vars.outputs.image_tag }}
-      git_tag: ${{ steps.vars.outputs.git_tag }}
-      image: ${{ steps.vars.outputs.image }}
+      image_tag: ${{ steps.vars.outputs.ocis_image_tag }}
+      git_tag: ${{ steps.vars.outputs.ocis_git_tag }}
+      image: ${{ steps.image.outputs.name }}
     steps:
       - name: Check out source
         uses: actions/checkout@v6
@@ -53,76 +39,22 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
 
-      - name: Resolve release variables
+      - name: Resolve release inputs
         id: vars
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          GHCR_OWNER: ${{ github.repository_owner }}
-          INPUT_OCIS_REF: ${{ inputs.ocis_ref }}
-          INPUT_PATCH_REVISION: ${{ inputs.patch_revision }}
-          INPUT_OCIS_REPO: ${{ inputs.ocis_repo }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.merge_commit_sha }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
+        run: bash scripts/release/publish_inputs.sh
 
-          if [ "${EVENT_NAME}" = "pull_request" ]; then
-            git fetch --force --tags origin
-            GITHUB_OUTPUT= python3 scripts/release/sync_chart_defaults.py --check --base-ref "${PR_BASE_SHA}"
-            original_output="${GITHUB_OUTPUT}"
-            tmp_output="$(mktemp)"
-            GITHUB_OUTPUT="${tmp_output}" python3 scripts/release/read_release.py \
-              --base-sha "${PR_BASE_SHA}" \
-              --head-sha "${PR_HEAD_SHA}"
-            # shellcheck disable=SC1090
-            . "${tmp_output}"
-            rm -f "${tmp_output}"
-            GITHUB_OUTPUT="${original_output}"
-            image_tag="${ocis_image_tag}"
-            patch_revision="${image_tag##*-subpath.}"
-            git_tag="${ocis_git_tag}"
-          else
-            release_ocis="true"
-            ocis_ref="${INPUT_OCIS_REF}"
-            if [[ "${ocis_ref}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              ocis_ref="v${ocis_ref}"
-            fi
-            if ! [[ "${ocis_ref}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "ocis_ref must look like v8.0.1" >&2
-              exit 1
-            fi
-            if ! [[ "${INPUT_PATCH_REVISION}" =~ ^[0-9]+$ ]]; then
-              echo "patch_revision must be numeric" >&2
-              exit 1
-            fi
-            image_tag="${ocis_ref#v}-subpath.${INPUT_PATCH_REVISION}"
-            git_tag="ocis/v${image_tag}"
-            patch_revision="${INPUT_PATCH_REVISION}"
-            ocis_repo="${INPUT_OCIS_REPO}"
-          fi
-
-          {
-            echo "ocis_ref=${ocis_ref}"
-            echo "ocis_repo=${ocis_repo}"
-            echo "patch_revision=${patch_revision}"
-            echo "image_tag=${image_tag}"
-            echo "git_tag=${git_tag}"
-            echo "image=ghcr.io/${GHCR_OWNER,,}/ocis-subpath"
-            echo "release_ocis=${release_ocis}"
-          } >> "${GITHUB_OUTPUT}"
-
-      - name: Stop when backend release is disabled
-        if: steps.vars.outputs.release_ocis != 'true'
-        run: |
-          set -euo pipefail
-          echo "release.ocis=false in release.yaml. Skipping backend release."
+      - name: Normalize image name
+        id: image
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: echo "name=ghcr.io/${OWNER,,}/ocis-subpath" >> "${GITHUB_OUTPUT}"
 
       - name: Create and push release tag
         if: steps.vars.outputs.release_ocis == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
-          GIT_TAG: ${{ steps.vars.outputs.git_tag }}
+          GIT_TAG: ${{ steps.vars.outputs.ocis_git_tag }}
         run: bash scripts/release/create_release_tag.sh
 
   build:
@@ -187,9 +119,9 @@ jobs:
       - name: Write release notes
         env:
           OCIS_REF: ${{ needs.prepare.outputs.ocis_ref }}
-          PATCH_REVISION: ${{ needs.prepare.outputs.patch_revision }}
         run: |
           set -euo pipefail
+          PATCH_REVISION="${IMAGE_TAG##*-subpath.}"
           cat > release-notes.md <<EOF
           Patched oCIS backend image.
 

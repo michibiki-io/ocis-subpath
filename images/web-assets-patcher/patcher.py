@@ -63,7 +63,7 @@ WEBDAV_REMOTE_BASE_PATH_PATTERN = re.compile(
     r"const (?P<decoded>[A-Za-z_$][A-Za-z0-9_$]*)=decodeURIComponent\((?P<href>[A-Za-z_$][A-Za-z0-9_$]*)\),"
     r"(?P<prefix>[A-Za-z_$][A-Za-z0-9_$]*)=(?P<path_module>[A-Za-z_$][A-Za-z0-9_$]*)\.normalize"
     r"\((?P=path_module)\.join\((?P<remote_base>[A-Za-z_$][A-Za-z0-9_$]*),\"dav\"\)\);"
-    r"return (?P=href)\?\.startsWith\((?P=prefix)\)\?"
+    r"return (?:(?P=href)\?\.|(?P=href)!=null&&(?P=href)\.)startsWith\((?P=prefix)\)\?"
     r"(?P<url_join>[A-Za-z_$][A-Za-z0-9_$]*)\((?P=decoded)\.replace\((?P=prefix),\"\"\),"
     r"\{leadingSlash:!0,trailingSlash:!1\}\):(?P=decoded)"
 )

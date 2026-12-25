@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import urllib.error
 import urllib.parse
@@ -200,7 +201,7 @@ def auto_targets(
         matches_any(path, ("images/web-assets-patcher/",), ("scripts/build-patcher-image.sh",))
         for path in files
     )
-    patcher = patcher or section_changed(current, previous, "web", {"upstreamRef", "repo"})
+    patcher = patcher or section_changed(current, previous, "web", {"upstreamRef", "repo", "sourceDir"})
     patcher = patcher or section_changed(current, previous, "patcher", {"imageTag"})
     patcher = patcher or missing_releases.get("patcher", False)
 
@@ -250,11 +251,30 @@ def write_outputs(values: dict[str, str]) -> None:
     print("\n".join(lines))
 
 
+def validate_main_release(data: dict[str, dict[str, str]], chart_version: str) -> None:
+    ocis_ref = require(data, "ocis", "upstreamRef")
+    if not re.fullmatch(r"v9\.0\.[0-9]+", ocis_ref):
+        raise SystemExit("main publication requires oCIS v9.0.x")
+    if (require(data, "web", "upstreamRef") != ocis_ref
+        or require(data, "web", "repo") != require(data, "ocis", "repo")
+        or require(data, "web", "sourceDir") != "web"):
+        raise SystemExit("oCIS and its in-tree Web must use the same upstream source")
+    ocis_tag = require(data, "ocis", "imageTag")
+    patcher_tag = require(data, "patcher", "imageTag")
+    if not re.fullmatch(re.escape(ocis_ref[1:]) + r"-subpath\.[1-9][0-9]*", ocis_tag):
+        raise SystemExit("backend image tag must match the oCIS ref")
+    if not re.fullmatch("web-" + re.escape(ocis_ref) + r"-subpath\.[1-9][0-9]*", patcher_tag):
+        raise SystemExit("patcher image tag must match the oCIS ref")
+    if not re.fullmatch(r"0\.4\.[0-9]+", chart_version):
+        raise SystemExit("main publication requires a chart in the 0.4.x series")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--file", default=str(ROOT / "release.yaml"))
     parser.add_argument("--base-sha", default="")
     parser.add_argument("--head-sha", default="")
+    parser.add_argument("--publish", action="store_true")
     args = parser.parse_args()
 
     data = parse_release_yaml(Path(args.file))
@@ -268,6 +288,8 @@ def main() -> int:
     ocis_git_tag = f"ocis/v{ocis_image_tag}"
     patcher_git_tag = f"patcher/{patcher_image_tag}"
     chart_git_tag = f"chart/v{current_chart_version}"
+    if args.publish:
+        validate_main_release(data, current_chart_version)
     missing_releases = {
         "ocis": not release_artifact_exists(ocis_git_tag),
         "patcher": not release_artifact_exists(patcher_git_tag),
@@ -283,6 +305,7 @@ def main() -> int:
             "ocis_image_tag": ocis_image_tag,
             "ocis_git_tag": ocis_git_tag,
             "web_ref": require(data, "web", "upstreamRef"),
+            "web_source_dir": data.get("web", {}).get("sourceDir", "web"),
             "web_repo": data.get("web", {}).get("repo", "https://github.com/owncloud/web.git"),
             "patcher_image_tag": patcher_image_tag,
             "patcher_git_tag": patcher_git_tag,

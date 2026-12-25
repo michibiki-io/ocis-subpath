@@ -264,6 +264,26 @@ class PatcherTests(unittest.TestCase):
         self.assertIn('s?.startsWith(__ocisDavPrefix)', patched)
         self.assertIn('de(o.replace(__ocisDavPrefix,""),{leadingSlash:!0,trailingSlash:!1})', patched)
 
+    @unittest.skipUnless(shutil.which("node"), "requires Node.js to execute the patched bundle")
+    def test_webdav_minifier_shape_in_ocis_9(self):
+        source = (
+            'function parse(s,e){const i=decodeURIComponent(s),o=Tr.normalize(Tr.join(e,"dav"));'
+            'return s!=null&&s.startsWith(o)?Se(i.replace(o,""),{leadingSlash:!0,trailingSlash:!1}):i}'
+        )
+        patched, count = patch_webdav_remote_base_path(source, "/ocis")
+        self.assertEqual(count, 1)
+        harness = """
+const assert = require('node:assert/strict');
+const Tr = require('node:path').posix;
+const Se = path => '/' + path.split('/').filter(Boolean).join('/');
+for (const root of ['/ocis', '/team/files']) {
+  for (const prefix of [root, '']) {
+    assert.equal(parse(prefix + '/dav/spaces/drive/My%20File.txt', root), '/spaces/drive/My File.txt');
+  }
+}
+"""
+        subprocess.run(["node", "-e", patched + harness], check=True)
+
     def test_patch_markdown_image_sources_loads_relative_images_via_webdav_blob(self):
         source = (
             'const TK=Oe({__name:"TextEditor",props:{applicationConfig:{},currentContent:{},'

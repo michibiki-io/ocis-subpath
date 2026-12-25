@@ -17,9 +17,10 @@ services:
       context: ../images/web-assets-patcher
       dockerfile: Dockerfile
       args:
-        OWNCLOUD_WEB_REF: ${OWNCLOUD_WEB_REF:-v12.3.2}
-        OWNCLOUD_WEB_REPO: ${OWNCLOUD_WEB_REPO:-https://github.com/owncloud/web.git}
-        NODE_IMAGE: ${NODE_IMAGE:-node:24-alpine}
+        OWNCLOUD_WEB_REF: ${OWNCLOUD_WEB_REF:-v9.0.0}
+        OWNCLOUD_WEB_REPO: ${OWNCLOUD_WEB_REPO:-https://github.com/owncloud/ocis.git}
+        OWNCLOUD_WEB_SOURCE_DIR: ${OWNCLOUD_WEB_SOURCE_DIR:-web}
+        NODE_IMAGE: ${NODE_IMAGE:-node:24.15.0-alpine}
     environment:
       SUBPATH: ${OCIS_SUBPATH:-/ocis}
       PUBLIC_URL: ${OCIS_PUBLIC_URL:-https://ocis.local:9200/ocis}
@@ -40,8 +41,8 @@ services:
       dockerfile: Dockerfile
       args:
         OCIS_REPO: ${OCIS_REPO:-https://github.com/owncloud/ocis.git}
-        OCIS_REF: ${OCIS_REF:-v8.0.1}
-    image: ocis-subpath:${OCIS_VERSION:-8.0.1}
+        OCIS_REF: ${OCIS_REF:-v9.0.0}
+    image: ocis-subpath:${OCIS_VERSION:-9.0.0}
     depends_on:
       web-assets-patcher:
         condition: service_completed_successfully

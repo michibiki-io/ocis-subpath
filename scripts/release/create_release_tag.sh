@@ -13,20 +13,8 @@ if git rev-parse -q --verify "refs/tags/${GIT_TAG}" >/dev/null; then
     exit 0
   fi
 
-  if [ -z "${GH_TOKEN:-}" ] || ! command -v gh >/dev/null 2>&1; then
-    echo "Refusing to reuse ${GIT_TAG}; it points to ${tagged_commit}, not ${GITHUB_SHA}" >&2
-    echo "Set GH_TOKEN and provide gh to verify whether the stale tag has a GitHub Release." >&2
-    exit 1
-  fi
-
-  if gh release view "${GIT_TAG}" >/dev/null 2>&1; then
-    echo "Refusing to reuse ${GIT_TAG}; it already has a GitHub Release and points to ${tagged_commit}, not ${GITHUB_SHA}" >&2
-    exit 1
-  fi
-
-  echo "::warning::Replacing stale tag without a GitHub Release: ${GIT_TAG} (${tagged_commit} -> ${GITHUB_SHA})"
-  git tag -d "${GIT_TAG}" >/dev/null
-  git push origin ":refs/tags/${GIT_TAG}"
+  echo "Refusing to move ${GIT_TAG}; it already points to ${tagged_commit}, not ${GITHUB_SHA}" >&2
+  exit 1
 fi
 
 git config user.name "github-actions[bot]"

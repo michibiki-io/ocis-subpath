@@ -7,7 +7,7 @@ This document covers the canonical Helm-on-kind E2E flow, Playwright execution, 
 ## Architecture
 
 ```text
-owncloud/web source
+owncloud/ocis web/ source
   -> image build clones upstream and runs pnpm build
   -> final patcher image ships only dist + Python patcher
   -> initContainer or one-shot compose service copies dist
@@ -31,8 +31,8 @@ owncloud/web source
 ## Build the patcher image
 
 ```bash
-OWNCLOUD_WEB_REF=v12.5.0 \
-IMAGE_NAME=ocis-web-assets-patcher:web-v12.5.0-subpath.1 \
+OWNCLOUD_WEB_REF=v9.0.0 \
+IMAGE_NAME=ocis-web-assets-patcher:web-v9.0.0-subpath.1 \
 ./scripts/build-patcher-image.sh
 ```
 

@@ -11,6 +11,9 @@ on:
       - "scripts/release/**"
       - ".github/workflows/release-consistency.yml"
       - ".github/workflows/track-upstream.yml"
+      - ".github/workflows/release-chart.yml"
+      - ".github/workflows/release-ocis-backend.yml"
+      - ".github/workflows/release-patcher.yml"
 
 jobs:
   release-consistency:
@@ -32,3 +35,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m unittest discover -s scripts/release/tests -p 'test_*.py'
+
+      - name: Preview main release artifacts
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/release/read_release.py --publish --base-sha "$BASE_SHA" --head-sha HEAD

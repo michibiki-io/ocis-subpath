@@ -4,7 +4,7 @@
 
 ## Image behavior
 
-- Build stage clones `owncloud/web` at `OWNCLOUD_WEB_REF`, installs dependencies with Corepack/pnpm, and runs `pnpm build`.
+- Build stage clones `owncloud/ocis` at `OWNCLOUD_WEB_REF` and runs from the in-tree `web/` directory, installs dependencies with Corepack/pnpm, and runs `pnpm build`.
 - Final stage contains only Python, the built dist bundle under `/input/dist`, upstream license notices under `/licenses`, and the patcher entrypoint.
 - Runtime patching injects `<base href="...">` into HTML files and generates a standalone Web UI config JSON for `WEB_UI_CONFIG_FILE`.
 

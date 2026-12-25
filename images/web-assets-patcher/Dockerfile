@@ -1,9 +1,10 @@
-ARG NODE_IMAGE=node:24-alpine
+ARG NODE_IMAGE=node:24.15.0-alpine
 
 FROM ${NODE_IMAGE} AS builder
 
-ARG OWNCLOUD_WEB_REPO=https://github.com/owncloud/web.git
-ARG OWNCLOUD_WEB_REF=v12.3.2
+ARG OWNCLOUD_WEB_REPO=https://github.com/owncloud/ocis.git
+ARG OWNCLOUD_WEB_REF=v9.0.0
+ARG OWNCLOUD_WEB_SOURCE_DIR=web
 
 ENV PNPM_HOME=/pnpm
 ENV PATH=/pnpm:$PATH
@@ -22,6 +23,7 @@ RUN git init . \
          git checkout --detach FETCH_HEAD; \
        fi
 
+WORKDIR /build/web/${OWNCLOUD_WEB_SOURCE_DIR}
 RUN corepack enable
 RUN PACKAGE_MANAGER="$(node -p "require('./package.json').packageManager || ''")" \
     && if [ -n "${PACKAGE_MANAGER}" ]; then corepack prepare "${PACKAGE_MANAGER}" --activate; fi
@@ -32,6 +34,7 @@ RUN --mount=type=cache,target=/pnpm/store \
 RUN DIST_DIR=/build/dist pnpm build
 
 RUN mkdir -p /licenses/owncloud-web \
+    && for file in /build/web/LICENSE /build/web/NOTICE; do if [ -f "$file" ]; then cp "$file" /licenses/; fi; done \
     && find . -maxdepth 2 \
         \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' \) \
         -type f \
@@ -44,7 +47,7 @@ ARG VCS_REF
 
 LABEL org.opencontainers.image.title="oCIS Web Assets Patcher" \
       org.opencontainers.image.description="Build-time ownCloud Web asset bundle and runtime subpath patcher for oCIS" \
-      org.opencontainers.image.licenses="Apache-2.0, AGPL-3.0-only" \
+      org.opencontainers.image.licenses="Apache-2.0 AND MIT" \
       org.opencontainers.image.created="${BUILD_DATE}" \
       org.opencontainers.image.revision="${VCS_REF}"
 

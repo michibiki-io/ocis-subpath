@@ -2,6 +2,24 @@
 
 This project has three independent release streams. They are intentionally not forced onto one shared version number.
 
+## Release lines
+
+| Branch | oCIS | Web source | Chart series |
+| --- | --- | --- | --- |
+| `main` | 9.0.x | `web/` at the same upstream oCIS tag | 0.4.x |
+| `release/8.0` | 8.0.x | Standalone ownCloud Web specified in the tagged oCIS Makefile | 0.2.12 and later in 0.2.x |
+
+The oCIS 9.0.0 assets patcher image uses `web-v9.0.0-subpath.1`. The
+version in this tag describes the upstream oCIS source. Older standalone Web
+tags remain unchanged. The upstream tracker runs from `main` and opens a
+separate draft PR targeting each eligible branch. It skips the 8.0 job's PR
+until that branch is on at least oCIS 8.0.12 and Chart 0.2.12.
+
+On each branch, a merge with `release-on-merge` or manual execution on the
+target release branch resolves publication inputs from the checked-out release
+definition. An image and chart must pass the branch's PR verification before
+publishing.
+
 ## Release streams
 
 `release.yaml` declares backend and patcher artifact versions. The Helm chart version and app version are read from `charts/ocis-subpath/Chart.yaml`. On `release-on-merge` PRs, release targets are inferred from the changed files.

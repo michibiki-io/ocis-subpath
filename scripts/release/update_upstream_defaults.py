@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+import subprocess
 from pathlib import Path
 
 
@@ -65,16 +66,26 @@ def web_ref_from_tag(tag: str) -> str:
     return f"v{match.group('version')}" if match else ""
 
 
+def unused_tag(namespace: str, version: str) -> str:
+    stem = f"{version}-subpath."
+    tags = subprocess.check_output(
+        ["git", "tag", "--list", f"{namespace}{stem}*"], cwd=ROOT, text=True,
+    )
+    revisions = [int(tag.rsplit(".", 1)[1]) for tag in tags.splitlines()
+                 if tag.rsplit(".", 1)[1].isdigit()]
+    return f"{stem}{max(revisions, default=0) + 1}"
+
+
 def next_ocis_tag_for_ref(latest_ref: str, current_ref: str, current_tag: str) -> str:
     if latest_ref == current_ref and current_tag:
         return current_tag
-    return f"{latest_ref.removeprefix('v')}-subpath.1"
+    return unused_tag("ocis/v", latest_ref[1:])
 
 
 def next_web_tag_for_ref(latest_ref: str, current_ref: str, current_tag: str) -> str:
     if latest_ref == current_ref and current_tag:
         return current_tag
-    return f"web-v{latest_ref.removeprefix('v')}-subpath.1"
+    return unused_tag("patcher/", f"web-{latest_ref}")
 
 
 def write_outputs(values: dict[str, str]) -> None:

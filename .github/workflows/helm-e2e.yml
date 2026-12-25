@@ -31,6 +31,12 @@ jobs:
         with:
           version: v0.30.0
 
+      - name: Generate video fixture
+        run: |
+          mkdir -p .tmp/e2e-assets
+          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc=size=320x180:rate=24 \
+            -t 18 -c:v libvpx -b:v 350k -an .tmp/e2e-assets/Big_Buck_Bunny_alt.webm
+
       - name: Run Helm chart e2e on kind
         env:
           E2E_ASSET_CACHE_DIR: /workspace/.tmp/e2e-assets

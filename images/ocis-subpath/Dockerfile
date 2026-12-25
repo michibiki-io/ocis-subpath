@@ -1,10 +1,13 @@
 ARG OCIS_REPO=https://github.com/owncloud/ocis.git
-ARG OCIS_REF=v8.2.4
+ARG OCIS_REF=v9.0.0
 
-FROM owncloudci/nodejs:24 AS source
+FROM node:24.15.0-alpine AS source
 
 ARG OCIS_REPO
 ARG OCIS_REF
+
+RUN apk add --no-cache bash curl git make \
+    && npm install --global pnpm@10.33.3
 
 WORKDIR /src
 RUN git clone --depth 1 --branch "${OCIS_REF}" "${OCIS_REPO}" ocis
@@ -15,8 +18,11 @@ RUN for patch in /patches/*.patch; do git apply --3way "$patch"; done
 WORKDIR /src/ocis/ocis
 RUN make ci-node-generate
 
-FROM owncloudci/golang:1.25 AS build
+FROM golang:1.26.10-alpine3.23 AS build
 
+RUN apk add --no-cache bash build-base git pkgconf vips-dev
+
+ENV GOTOOLCHAIN=local
 ENV PATH="/go/bin:/usr/local/go/bin:${PATH}"
 
 COPY --from=source /src/ocis /ocis
@@ -38,7 +44,7 @@ RUN apk add --no-cache attr ca-certificates curl mailcap tree vips \
 LABEL maintainer="Michibiki <dev@michibiki.io>" \
       org.opencontainers.image.title="oCIS subpath patched" \
       org.opencontainers.image.description="ownCloud Infinite Scale with minimal builtin IDP subpath patch" \
-      org.opencontainers.image.licenses="Apache-2.0, AGPL-3.0-only" \
+      org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.created="${BUILD_DATE}" \
       org.opencontainers.image.revision="${VCS_REF}"
 
